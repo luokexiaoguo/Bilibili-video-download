@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BiliDown — Bilibili Video Downloader</title>
+<meta name="description" content="BiliDown: a browser extension that downloads Bilibili videos, anime and movies in 4K. Batch download collections, local FFmpeg merge, no data uploaded.">
+<link rel="icon" href="https://raw.githubusercontent.com/luokexiaoguo/Bilibili-video-download/main/icons/icon_32.png">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0f1115;--panel:#181b21;--border:#262a33;--text:#e8eaed;--muted:#9aa0aa;
+  --brand:#FB7299;--brand-soft:rgba(251,114,153,.12);
+}
+@media (prefers-color-scheme:light){
+  :root{--bg:#fff;--panel:#f7f8fa;--border:#e5e7eb;--text:#1a1d23;--muted:#5f6673}
+}
+body{
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background:var(--bg);color:var(--text);line-height:1.7;-webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:860px;margin:0 auto;padding:0 24px}
+header{padding:56px 0 40px;text-align:center}
+.logo{width:76px;height:76px;border-radius:18px;margin-bottom:20px}
+h1{font-size:32px;line-height:1.3;margin-bottom:12px;letter-spacing:-.02em}
+.tagline{color:var(--muted);font-size:16px;max-width:600px;margin:0 auto 28px}
+.cta{display:inline-flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.btn{
+  display:inline-block;padding:11px 24px;border-radius:10px;text-decoration:none;
+  font-size:14px;font-weight:600;transition:transform .12s,background .15s;
+}
+.btn:active{transform:scale(.98)}
+.btn-primary{background:var(--brand);color:#fff}
+.btn-primary:hover{background:#ff85a8}
+.btn-ghost{border:1px solid var(--border);color:var(--text)}
+.btn-ghost:hover{background:var(--panel)}
+section{padding:44px 0;border-top:1px solid var(--border)}
+h2{font-size:21px;margin-bottom:20px}
+h3{font-size:15px;margin-bottom:6px}
+.features{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px 20px}
+.card p{color:var(--muted);font-size:14px}
+.steps{counter-reset:s;list-style:none}
+.steps li{
+  counter-increment:s;position:relative;padding-left:42px;margin-bottom:14px;font-size:15px;
+}
+.steps li::before{
+  content:counter(s);position:absolute;left:0;top:1px;width:26px;height:26px;
+  border-radius:50%;background:var(--brand-soft);color:var(--brand);
+  font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;
+}
+.legal{font-size:14px}
+.legal h3{color:var(--text);margin-top:22px}
+.legal h3:first-of-type{margin-top:0}
+.legal p,.legal li{color:var(--muted);margin-bottom:8px}
+.legal ul{padding-left:20px;margin-bottom:8px}
+nav{text-align:center;padding:18px 0;font-size:13px}
+nav a{color:var(--muted);text-decoration:none;margin:0 10px}
+nav a:hover{color:var(--brand)}
+footer{
+  text-align:center;padding:36px 0 56px;color:var(--muted);font-size:13px;
+  border-top:1px solid var(--border);
+}
+footer a{color:var(--brand);text-decoration:none}
+footer a:hover{text-decoration:underline}
+a{color:var(--brand)}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="#privacy">Privacy</a>
+    <a href="index.html">中文</a>
+  </nav>
+
+  <header>
+    <img class="logo" src="https://raw.githubusercontent.com/luokexiaoguo/Bilibili-video-download/main/icons/icon_128.png" alt="BiliDown">
+    <h1>BiliDown</h1>
+    <p class="tagline">A one-click Bilibili video downloader for Chrome and Edge. Download videos, anime and movies in 4K, batch download collections, and merge audio and video locally — nothing is uploaded.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="https://microsoftedge.microsoft.com/addons/detail/edlnheglpfhhabfognopdcpbliijllga" target="_blank" rel="noopener">Edge Add-ons</a>
+      <a class="btn btn-ghost" href="https://chromewebstore.google.com/detail/ofbbghlmmeflcpddebdhoobpfjgeehjo" target="_blank" rel="noopener">Chrome Web Store</a>
+    </div>
+  </header>
+
+  <section id="features">
+    <h2>Key features</h2>
+    <div class="features">
+      <div class="card">
+        <h3>In-player download button</h3>
+        <p>Sits in the player control bar — no need to hunt for the toolbar icon. Download the current episode or the whole collection.</p>
+      </div>
+      <div class="card">
+        <h3>4K quality</h3>
+        <p>Automatically picks the highest resolution your account can access. Choose SDR for compatibility, or HDR / Dolby Vision for capable screens.</p>
+      </div>
+      <div class="card">
+        <h3>Batch collection download</h3>
+        <p>Lists every episode of an anime season, UGC collection, video series or multi-part upload; selected episodes download into one folder.</p>
+      </div>
+      <div class="card">
+        <h3>Local merge, nothing uploaded</h3>
+        <p>A built-in WebAssembly FFmpeg combines audio and video into a standard MP4 inside your browser. No third-party server is involved.</p>
+      </div>
+      <div class="card">
+        <h3>Resume support</h3>
+        <p>Pause when the network drops and continue later, without starting over.</p>
+      </div>
+      <div class="card">
+        <h3>Smart filenames</h3>
+        <p>Files are named from the video title, with emoji and illegal characters removed automatically.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>How to use</h2>
+    <ol class="steps">
+      <li>Install the extension from the Edge Add-ons store or the Chrome Web Store.</li>
+      <li>Open any Bilibili video, anime or movie page.</li>
+      <li>Click the Download button on the right side of the player control bar, or the extension icon in the toolbar.</li>
+      <li>Pick a quality, then choose "This episode" or "Whole collection".</li>
+      <li>Select a save location and wait for the merge to finish.</li>
+    </ol>
+  </section>
+
+  <section id="privacy">
+    <h2>Privacy policy</h2>
+    <div class="legal">
+      <p><strong>Last updated: November 26, 2026</strong></p>
+
+      <h3>We collect no data</h3>
+      <p>BiliDown does not collect, store or transmit any personal information, browsing history or usage statistics. The extension contains no analytics, no advertising SDK and no third-party tracking.</p>
+
+      <h3>All processing happens locally</h3>
+      <p>Video resolution, downloading and audio/video merging all run inside your browser. Downloaded files are saved directly to the location you choose and never pass through any server.</p>
+      <p>The FFmpeg component required for merging ships with the extension and is not loaded from an external address at runtime.</p>
+
+      <h3>What is stored locally</h3>
+      <p>The extension uses the browser's <code>chrome.storage.local</code> to keep two items in your own browser profile. Neither is ever uploaded:</p>
+      <ul>
+        <li>Your interface language preference (Chinese / English)</li>
+        <li>Transient download task state, used to render the progress overlay</li>
+        <li>A successful-download count and whether the review invitation has already been shown — used only to decide whether to display that one-time invitation, and never containing details about what you downloaded</li>
+      </ul>
+      <p>Uninstalling the extension removes this data.</p>
+
+      <h3>Network requests</h3>
+      <p>The extension contacts only the following domains, and only for the video you are currently viewing:</p>
+      <ul>
+        <li><code>*.bilibili.com</code> — page and video metadata APIs</li>
+        <li><code>*.bilivideo.com</code> / <code>*.bilivideo.cn</code> — Bilibili video CDN</li>
+        <li><code>*.hdslb.com</code> — Bilibili static assets</li>
+      </ul>
+      <p>No other domains are contacted.</p>
+
+      <h3>Permissions</h3>
+      <ul>
+        <li><strong>activeTab / scripting</strong> — inject the download script into the current Bilibili page when you click Download</li>
+        <li><strong>storage</strong> — remember your language preference and download state</li>
+        <li><strong>downloads</strong> — fall back to a browser download when a file picker is unavailable</li>
+        <li><strong>declarativeNetRequest</strong> — supply the Referer header required by Bilibili's CDN; without it the video is refused</li>
+      </ul>
+
+      <h3>Contact</h3>
+      <p>For privacy questions: <a href="mailto:luokexiaoguo@foxmail.com">luokexiaoguo@foxmail.com</a></p>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <p>BiliDown · Open source · <a href="https://github.com/luokexiaoguo/Bilibili-video-download" target="_blank" rel="noopener">GitHub</a> · <a href="https://afdian.com/a/luokexiaoguo" target="_blank" rel="noopener">Sponsor</a></p>
+  <p style="margin-top:10px">This extension is provided for personal study and technical research. Please respect the copyright of Bilibili and content creators. Downloaded content is for personal offline viewing only.</p>
+</footer>
+
+</body>
+</html>
