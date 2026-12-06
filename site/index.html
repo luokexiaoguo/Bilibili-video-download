@@ -2,6 +2,23 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<script>
+/* 语言自动跳转：中文环境进 index.html，其他语言进 en.html。
+   手动点过语言链接后写入 localStorage，之后不再跳转。
+   放在 head 里同步执行，避免页面先渲染再闪跳。 */
+(function () {
+  var KEY = 'bilidown-site-lang';
+  var target = location.pathname.indexOf('/en.html') !== -1 ? 'en' : 'zh';
+  var saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) {}
+  if (saved === target) return;
+  var isZh = /^zh\b/i.test(navigator.language || '');
+  var want = isZh ? 'zh' : 'en';
+  if (want === target) return;
+  try { localStorage.setItem(KEY, want); } catch (e) {}
+  location.replace(want === 'en' ? 'en.html' : 'index.html');
+})();
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>B站离线舱 — B站视频下载器</title>
 <meta name="description" content="B站离线舱：一键下载 Bilibili 视频、番剧、电影的浏览器扩展。支持 4K 高清、合集批量下载、本地 FFmpeg 合并，数据不上传。">
@@ -73,7 +90,7 @@ a{color:var(--brand)}
     <a href="#features">功能</a>
     <a href="#install">安装</a>
     <a href="#privacy">隐私政策</a>
-    <a href="en.html">English</a>
+    <a href="en.html" onclick="try{localStorage.setItem('bilidown-site-lang','en')}catch(e){}">English</a>
   </nav>
 
   <header>

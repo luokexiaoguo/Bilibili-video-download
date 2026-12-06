@@ -2,6 +2,23 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+/* 语言自动跳转：中文环境进 index.html，其他语言进 en.html。
+   手动点过语言链接后写入 localStorage，之后不再跳转。
+   放在 head 里同步执行，避免页面先渲染再闪跳。 */
+(function () {
+  var KEY = 'bilidown-site-lang';
+  var target = location.pathname.indexOf('/en.html') !== -1 ? 'en' : 'zh';
+  var saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) {}
+  if (saved === target) return;
+  var isZh = /^zh\b/i.test(navigator.language || '');
+  var want = isZh ? 'zh' : 'en';
+  if (want === target) return;
+  try { localStorage.setItem(KEY, want); } catch (e) {}
+  location.replace(want === 'en' ? 'en.html' : 'index.html');
+})();
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BiliDown — Bilibili Video Downloader</title>
 <meta name="description" content="BiliDown: a browser extension that downloads Bilibili videos, anime and movies in 4K. Batch download collections, local FFmpeg merge, no data uploaded.">
@@ -73,7 +90,7 @@ a{color:var(--brand)}
     <a href="#features">Features</a>
     <a href="#install">Install</a>
     <a href="#privacy">Privacy</a>
-    <a href="index.html">中文</a>
+    <a href="index.html" onclick="try{localStorage.setItem('bilidown-site-lang','zh')}catch(e){}">中文</a>
   </nav>
 
   <header>
