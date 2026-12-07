@@ -86,6 +86,7 @@
         multiPartDetected: "检测到多P视频，请选择要下载的分P",
         batchTitle: "批量下载 - 选择分集",
         batchSelectAll: "全选",
+        batchBigHint: "共 {n} 项，已默认只勾选正片；预告 / 花絮 / 角色PV 等分区内容请手动勾选。",
         batchSelectNone: "全不选",
         batchStart: "开始下载",
         batchDl: "批量下载",
@@ -154,6 +155,7 @@
         multiPartDetected: "Multi-part video detected. Select which part to download.",
         batchTitle: "Batch Download - Select Episodes",
         batchSelectAll: "Select All",
+        batchBigHint: "{n} items — only main episodes are pre-selected; tick previews / extras / PVs manually.",
         batchSelectNone: "Select None",
         batchStart: "Start Download",
         batchDl: "Batching",
@@ -339,6 +341,47 @@
     };
 
     // ============================================================
+    // 2a. CDN host allowlist (must match rules.json 1001/1002)
+    // Previews and some long-tail content are served through a chain:
+    //   upos-*.bilivideo.com --302--> zz*.yirujs.com (China Mobile CDN)
+    // rules.json injects the Referer only for the hosts listed there. A
+    // redirect to any other host loses that header and the CDN answers
+    // 403. Listing them here lets the download loop detect "this mirror
+    // bounced me somewhere the rules cannot cover" and try the next one.
+    // ============================================================
+    const CDN_ALLOWED_HOSTS = ['bilivideo.com', 'bilivideo.cn', 'hdslb.com', 'yirujs.com'];
+    const isAllowedCdnHost = (u) => {
+      try {
+        const h = new URL(u, location.href).hostname;
+        return CDN_ALLOWED_HOSTS.some(d => h === d || h.endsWith('.' + d));
+      } catch (_) { return true; }   // unparseable → don't skip on a guess
+    };
+    const redirectedSomewhereUnknown = (res, requestedUrl) => {
+      const finalUrl = res && res.url;
+      if (!finalUrl || finalUrl === requestedUrl) return null;
+      return isAllowedCdnHost(finalUrl) ? null : finalUrl;
+    };
+
+    // Normalise the two non-DASH payload shapes into one flat URL list.
+    //   [ { url, backup_url } ]                          — legacy `durl`
+    //   [ { quality, durl: [ { url, backup_url } ] } ]    — current `durls`
+    // Every URL is kept (all qualities, all backups) so a dead mirror just
+    // falls through to the next entry.
+    const collectDirectUrls = (data) => {
+      const out = [];
+      const push = (u) => { if (u && !out.includes(u)) out.push(u); };
+      const walk = (entry) => {
+        if (!entry || typeof entry !== 'object') return;
+        push(entry.url); push(entry.baseUrl); push(entry.base_url);
+        for (const b of (entry.backup_url || entry.backupUrl || [])) push(b);
+        if (Array.isArray(entry.durl)) entry.durl.forEach(walk);
+      };
+      if (Array.isArray(data)) data.forEach(walk);
+      else walk(data);
+      return out;
+    };
+
+    // ============================================================
     // 2b. Stalled-read watchdog
     // CDN connections occasionally hang: no data, no error, no end —
     // reader.read() then pends forever and the download "freezes".
@@ -459,12 +502,26 @@
 
         const list = document.createElement("div");
         list.style.cssText = "max-height:380px;overflow-y:auto;";
-        // 默认全选
+        // 默认勾选策略：列表不大时全选；番剧合集把正片和分区（预告/花絮/
+        // 角色PV/番外）拼在一起后动辄上千项，此时只默认勾选没有分区前缀的
+        // 正片，避免用户点一下「批量下载」就误下上千个花絮。
+        const AUTO_ALL_LIMIT = 60;
+        const defaultAll = pages.length <= AUTO_ALL_LIMIT;
+        if (!defaultAll) {
+          const hint = document.createElement("div");
+          hint.textContent = T.batchBigHint || `共 ${pages.length} 项，已默认只勾选正片；分区内容（预告/花絮等）请手动勾选。`;
+          hint.style.cssText = "margin-bottom:10px;padding:8px 10px;background:rgba(251,114,153,0.10);color:#FB7299;border-radius:6px;font-size:12px;line-height:1.5;";
+          box.appendChild(hint);
+        }
         pages.forEach((p, i) => {
           const row = document.createElement("label");
           row.style.cssText = `display:flex;align-items:center;gap:8px;padding:8px 10px;margin-bottom:6px;background:${i===currentIndex?'rgba(251,114,153,0.12)':'#2d2d2d'};border-radius:6px;cursor:pointer;font-size:13px;`;
           const cb = document.createElement("input");
-          cb.type = "checkbox"; cb.checked = true; cb.style.cssText = "accent-color:#FB7299;width:16px;height:16px;";
+          cb.type = "checkbox";
+          // 分区项标题形如「预告·第5集预告」，含分隔符即视为分区内容
+          const isSection = /[·]/.test(String(p.part || p.title || ""));
+          cb.checked = defaultAll || !isSection;
+          cb.style.cssText = "accent-color:#FB7299;width:16px;height:16px;";
           const n = p.part || p.title || `P${i+1}`;
           const span = document.createElement("span");
           span.textContent = `${i+1}. ${n}`; span.style.cssText = "flex:1;word-break:break-all;";
@@ -576,13 +633,22 @@
           }
           const j = await r.json();
           _batchCollectionTitle = j?.result?.title || j?.result?.season_title || null;
+          // 正片 + 全部分区（预告 / 花絮 / 角色PV / 番外…）。
+          // 以前只在 episodes 为空时才看 sections，导致预告类内容在批量里
+          // 永远拿不到——用户在页面上能单独下某一集预告，批量却看不到它。
+          // section 顺序放在正片之后，并把分区名并进标题，方便区分。
           const eps = [];
-          for (const ep of ((j?.result || {}).episodes || [])) {
-            eps.push({ cid: String(ep.cid||''), bvid: ep.bvid, epId: ep.id, title: ep.title || ep.long_title || '', isBangumi: true });
-          }
-          // 分段(正片/番外)
-          if (!eps.length && j?.result?.sections) {
-            for (const s of j.result.sections) for (const ep of (s.episodes||[])) eps.push({ cid: String(ep.cid||''), bvid: ep.bvid, epId: ep.id, title: ep.title || ep.long_title || '', isBangumi: true });
+          const pushEp = (ep, sectionTitle) => {
+            const t = ep.title || ep.long_title || '';
+            eps.push({
+              cid: String(ep.cid || ''), bvid: ep.bvid, epId: ep.id,
+              title: sectionTitle ? `${sectionTitle}·${t}` : t,
+              isBangumi: true,
+            });
+          };
+          for (const ep of ((j?.result || {}).episodes || [])) pushEp(ep);
+          for (const sec of (j?.result?.sections || [])) {
+            for (const ep of (sec.episodes || [])) pushEp(ep, sec.title);
           }
           if (eps.length > 1) return eps;
         }
@@ -686,10 +752,16 @@
       } catch (_) {}
       
       // 方法2: 从 __playinfo__ 获取（页面嵌入的数据）
+      // SSR 番剧页（预告/花絮分区的 ep）把数据放在 result.arc 下，
+      // 顶层没有 cid —— 这是 page_type=bangumi 且未走 SPA 渲染时的形态。
       try {
         const pi = window.__playinfo__ || window.playinfo;
         if (pi?.cid) return { cid: String(pi.cid), source: 'playinfo' };
         if (pi?.data?.cid) return { cid: String(pi.data.cid), source: 'playinfo.data' };
+        const arc = pi && (pi.arc
+          || (pi.result && pi.result.arc)
+          || (pi.data && pi.data.result && pi.data.result.arc));
+        if (arc && arc.cid) return { cid: String(arc.cid), source: 'playinfo.arc' };
       } catch (_) {}
       
       // 方法3: 从 DOM 中提取 window.__playinfo__
@@ -732,6 +804,22 @@
       const ep = location.pathname.match(/\/bangumi\/play\/ep(\d+)/i);
       if (ep) {
         const eid = ep[1];
+        // Preview pages are server-rendered and ship NO __INITIAL_STATE__.
+        // They do expose the current stream's arc via window.__playinfo__
+        // (set from playurlSSRData), which already carries bvid + cid — read
+        // that first so we skip a whole extra season round-trip. Without this
+        // the resolve chain needs two serial network calls and regularly
+        // blows the 10s outer timeout on exactly this page type.
+        try {
+          const pi = window.__playinfo__ || window.playinfo;
+          const arc = pi && (pi.arc
+            || (pi.result && pi.result.arc)          // window.__playinfo__ = playurlSSRData.data
+            || (pi.data && pi.data.result && pi.data.result.arc));
+          if (arc && arc.bvid && arc.cid) {
+            console.log('[BiliDown] bvid/cid from SSR playinfo:', arc.bvid, arc.cid);
+            return { bvid: arc.bvid, cid: String(arc.cid), epId: eid };
+          }
+        } catch (_) {}
         try {
           if (window.__INITIAL_STATE__) {
             const s = window.__INITIAL_STATE__;
@@ -805,17 +893,29 @@
       }
       const d = pj?.data?.dash || pj?.result?.dash;
       if (d) return d;
-      // durl(FLV/MP4 直链,非 DASH):互动视频、部分老视频。标记为 durl 模式
-      if (pj?.data?.durl || pj?.result?.durl) {
-        _lastResolveFailReason = 'durl:' + JSON.stringify(pj?.data?.durl || pj?.result?.durl);
+      // Non-DASH responses come in two shapes:
+      //   data.durl  : [ { url, backup_url } ]                      (legacy)
+      //   data.durls : [ { quality, durl: [ { url, backup_url } ] } ] (current)
+      // The pgc endpoint returns the second one when an episode has no
+      // DASH stream (e.g. a locked/authorised-elsewhere episode answers
+      // is_preview:1 with an MP4 "preview" playlist). Store whichever is
+      // present — the caller normalises it.
+      const direct = pj?.data?.durl || pj?.result?.durl
+        || pj?.data?.durls || pj?.result?.durls;
+      if (direct) {
+        _lastResolveFailReason = 'durl:' + JSON.stringify(direct);
         return null;
       }
       return null;
     };
 
     async function resolveBilibili(specificCid, specificEpId) {
+      // 番剧页以地址栏的 ep 为唯一依据。页面上 __playinfo_state__ /
+      // __playinfo__ 会随播放器切集和自动连播变化，拿它当"当前集"会下错集
+      // （用户先在正片页点点，再打开预告链接，读到的是正片 cid）。
+      const isBangumiPage = /\/bangumi\/play\/(ep|ss)\d+/i.test(location.pathname);
       // 如果用户明确指定了 cid（分P选择器），优先使用，跳过自动检测
-      const currentCid = specificCid ? null : getCurrentVideoCid();
+      const currentCid = (specificCid || isBangumiPage) ? null : getCurrentVideoCid();
       if (currentCid) {
         console.log('[BiliDown] Found current cid from:', currentCid.source, currentCid.cid);
         // 如果播放器有实时 cid，优先使用它来获取 dash
@@ -834,9 +934,12 @@
         }
 
         // 番剧使用 ep_id 方式（优先使用选择器指定的 epId，否则用当前 URL 的）
+        // ⚠️ 番剧页以 URL 的 epId 为准，cid 只当提示：页面上切换集次时
+        // __playinfo__ 里的 cid 可能滞后于地址栏，拿它去拼请求会下错集。
+        // pgc 接口本来就以 ep_id 定位资源，cid 不匹配也不影响返回结果。
         const ep = location.pathname.match(/\/bangumi\/play\/ep(\d+)/i);
         const epId = specificEpId || (ep ? ep[1] : null);
-        if (currentCid && epId) {
+        if (epId) {
           try {
             const u = `https://api.bilibili.com/pgc/player/web/playurl?qn=120&fnval=4048&fourk=1&cid=${currentCid.cid}&ep_id=${epId}`;
             const pr = await fetchWithTimeout(u, { credentials: "include" });
@@ -850,9 +953,13 @@
         }
       }
 
-      // 回退：尝试从页面嵌入的 __playinfo__ 获取 dash（最可靠）
-      // 注意：分P选择器指定了 specificCid 时，__playinfo__ 可能是初始页面的数据，不能直接用
-      if (!specificCid) {
+      // 回退：尝试从页面嵌入的 __playinfo__ 获取 dash。
+      // ⚠️ 番剧/影视页不能走这条路：播放器随时会把 window.__playinfo__ 换成
+      // 当前正在播的集（用户先看了正片再点下载预告，就拿到正片的 dash → 下载
+      // 出来的内容不对）。而且 SSR 页面上这块数据里 cid 在 result.arc 下、
+      // 根本没有 dash，任何“校验 cid 是否匹配”的补丁都堵不住播放器的覆盖。
+      // 番剧一律走下面的 API 解析（getBvid 已能直接读到 SSR 的 arc）。
+      if (!specificCid && !isBangumiPage) {
         const p = window.__playinfo__ || window.playinfo;
         if (p?.dash) return p.dash;
 
@@ -1252,6 +1359,15 @@
             }
             
             if (!res?.ok || !res?.body) throw new Error(`${label} fetch failed, status: ${res?.status}`);
+
+            const bouncedTo = redirectedSomewhereUnknown(res, url);
+            if (bouncedTo) {
+              // Referer is dropped across the redirect, so this mirror will
+              // 403. Move on to the next one rather than fail the track.
+              console.warn(`[FetchBin] ${label} mirror redirected to uncached host, skipping:`, bouncedTo.split('/')[2]);
+              lastError = new Error(`redirected to ${bouncedTo}`);
+              continue;
+            }
 
             const total = Number(res.headers.get("content-length")) || 0;
             console.warn(`[FetchBin] ${label} Content-Length:`, Math.round(total/1024/1024), "MB | Threshold:", Math.round(MAX_SIZE_FOR_MERGE/1024/1024), "MB");
@@ -1951,6 +2067,14 @@
             res = await fetch(url, { credentials: "omit", referrer: "https://www.bilibili.com/", referrerPolicy: "strict-origin-when-cross-origin", signal });
           }
           if (!res?.ok || !res?.body) throw new Error(`${label} fetch failed, status: ${res?.status}`);
+          // Same mirror-bounce guard as fetchBin: a redirect off the
+          // allowlisted hosts drops the Referer and will 403.
+          const bouncedTo = redirectedSomewhereUnknown(res, url);
+          if (bouncedTo) {
+            console.warn(`[Batch] ${label} mirror redirected to unlisted host, skipping:`, bouncedTo.split('/')[2]);
+            lastError = new Error(`redirected to ${bouncedTo}`);
+            continue;
+          }
           const total = Number(res.headers.get("content-length")) || 0;
           if (total > 0 && total > BATCH_MERGE_THRESHOLD) throw new Error(`FILE_TOO_LARGE:${label}:${total}`);
           const reader = res.body.getReader();
@@ -2369,7 +2493,10 @@
 
     let dash;
     try {
-      dash = await Promise.race([resolveBilibili(selPage?.cid, selPage?.epId), new Promise((_, r) => setTimeout(() => r(new Error("超时")), 10000))]);
+      // resolveBilibili may issue up to three serial requests (season → playurl
+      // → pgc playurl), each with its own 8s fetchWithTimeout. A 10s outer cap
+      // cut those chains off on slow pages; 30s leaves room for all three.
+      dash = await Promise.race([resolveBilibili(selPage?.cid, selPage?.epId), new Promise((_, r) => setTimeout(() => r(new Error("超时")), 30000))]);
     } catch(e) {
       overlay.setStep(T.parseErr); overlay.setDetail(e.message); overlay.done(); return;
     }
@@ -2382,13 +2509,13 @@
       if (typeof _lastResolveFailReason === 'string' && _lastResolveFailReason.startsWith('durl:')) {
         // durl(FLV/MP4 直链)视频:直接下载 mp4,无需合并
         try {
-          const durls = JSON.parse(_lastResolveFailReason.slice(5));
-          const dUrl = durls?.[0]?.url || durls?.[0]?.baseUrl;
-          if (dUrl) {
+          const direct = JSON.parse(_lastResolveFailReason.slice(5));
+          const urls = collectDirectUrls(direct);
+          if (urls.length) {
             const dName = safeName((document.title || 'bilibili_video').replace('_bilibili', ''));
             overlay.setStep(T.browserDl); overlay.setProgress(90);
             overlay.setDetail(T.durlMode);
-            fetchToBlob([dUrl, ...(durls[0]?.backupUrl || [])], `${dName}.mp4`);
+            fetchToBlob(urls, `${dName}.mp4`);
             overlay.done();
             return;
           }

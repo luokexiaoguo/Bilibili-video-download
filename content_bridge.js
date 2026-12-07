@@ -81,15 +81,19 @@ window.addEventListener("BILI_TRIGGER_FFMPEG", (e) => {
 // CustomEvents. Policy: invite at most once, after 3 successful
 // downloads, never in exchange for anything.
 // ============================================================
-const RATING_KEY = 'bd_rating_prompt';
-const RATING_MIN_DOWNLOADS = 3;
-
 // The bridge is re-injected on every download (popup.js and the service
 // worker both call executeScript with this file). Without this guard each
 // download would add another pair of listeners, so one BILI_RATING_CHECK
 // would bump the counter N times and the user would be invited far too early.
+//
+// The constants MUST live inside the guard: a top-level `const` in a
+// re-injected content script throws "Identifier 'x' has already been
+// declared" on the second injection and aborts the rest of the file.
 if (!window.__BILI_BRIDGE_RATING_BOUND__) {
   window.__BILI_BRIDGE_RATING_BOUND__ = true;
+
+  const RATING_KEY = 'bd_rating_prompt';
+  const RATING_MIN_DOWNLOADS = 3;
 
   window.addEventListener("BILI_RATING_CHECK", (e) => {
   const requestId = e.detail && e.detail.requestId;

@@ -2,17 +2,29 @@
   {
     "id": 1001,
     "priority": 1,
-      "action": {
-        "type": "modifyHeaders",
-        "requestHeaders": [
-        { "header": "referer", "operation": "set", "value": "https://www.bilibili.com/" },
-        { "header": "origin", "operation": "remove" }
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "referer",
+          "operation": "set",
+          "value": "https://www.bilibili.com/"
+        },
+        {
+          "header": "origin",
+          "operation": "remove"
+        }
       ]
     },
     "condition": {
-      "regexFilter": "https:\\/\\/(?:[^\\/]*\\.)?(bilivideo\\.com|bilivideo\\.cn|hdslb\\.com)\\/",
-      "resourceTypes": ["xmlhttprequest", "other"],
-      "initiatorDomains": ["www.bilibili.com"]
+      "regexFilter": "https:\\/\\/(?:[^\\/]*\\.)?(bilivideo\\.com|bilivideo\\.cn|hdslb\\.com|yirujs\\.com)\\/",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "other"
+      ],
+      "initiatorDomains": [
+        "www.bilibili.com"
+      ]
     }
   },
   {
@@ -21,15 +33,32 @@
     "action": {
       "type": "modifyHeaders",
       "responseHeaders": [
-        { "header": "Access-Control-Allow-Origin", "operation": "set", "value": "https://www.bilibili.com" },
-        { "header": "Access-Control-Allow-Methods", "operation": "set", "value": "GET, POST, OPTIONS, HEAD" },
-        { "header": "Access-Control-Allow-Credentials", "operation": "set", "value": "true" }
+        {
+          "header": "Access-Control-Allow-Origin",
+          "operation": "set",
+          "value": "https://www.bilibili.com"
+        },
+        {
+          "header": "Access-Control-Allow-Methods",
+          "operation": "set",
+          "value": "GET, POST, OPTIONS, HEAD"
+        },
+        {
+          "header": "Access-Control-Allow-Credentials",
+          "operation": "set",
+          "value": "true"
+        }
       ]
     },
     "condition": {
-      "regexFilter": "https:\\/\\/(?:[^\\/]*\\.)?(bilivideo\\.com|bilivideo\\.cn|hdslb\\.com)\\/",
-      "resourceTypes": ["xmlhttprequest", "other"],
-      "initiatorDomains": ["www.bilibili.com"]
+      "regexFilter": "https:\\/\\/(?:[^\\/]*\\.)?(bilivideo\\.com|bilivideo\\.cn|hdslb\\.com|yirujs\\.com)\\/",
+      "resourceTypes": [
+        "xmlhttprequest",
+        "other"
+      ],
+      "initiatorDomains": [
+        "www.bilibili.com"
+      ]
     }
   },
   {
@@ -38,12 +67,18 @@
     "action": {
       "type": "modifyHeaders",
       "responseHeaders": [
-        { "header": "Content-Security-Policy", "operation": "remove" }
+        {
+          "header": "Content-Security-Policy",
+          "operation": "remove"
+        }
       ]
     },
     "condition": {
       "regexFilter": "https:\\/\\/(?:[^\\/]*\\.)?bilibili\\.com\\/(video|bangumi\\/play|cheese\\/play)",
-      "resourceTypes": ["main_frame", "sub_frame"]
+      "resourceTypes": [
+        "main_frame",
+        "sub_frame"
+      ]
     }
   },
   {
@@ -52,13 +87,23 @@
     "action": {
       "type": "modifyHeaders",
       "responseHeaders": [
-        { "header": "Cross-Origin-Opener-Policy", "operation": "set", "value": "same-origin" },
-        { "header": "Cross-Origin-Embedder-Policy", "operation": "set", "value": "credentialless" }
+        {
+          "header": "Cross-Origin-Opener-Policy",
+          "operation": "set",
+          "value": "same-origin"
+        },
+        {
+          "header": "Cross-Origin-Embedder-Policy",
+          "operation": "set",
+          "value": "credentialless"
+        }
       ]
     },
     "condition": {
       "regexFilter": "https:\\/\\/(?:www\\.)?bilibili\\.com\\/(video|bangumi\\/play|cheese\\/play)",
-      "resourceTypes": ["main_frame"]
+      "resourceTypes": [
+        "main_frame"
+      ]
     }
   }
 ]

@@ -25,7 +25,7 @@
 - **Resumable Downloads**: No worries about network fluctuations; supports pausing and resuming download tasks.
 - **Local Merge**: Built-in FFmpeg (Wasm) merges audio and video tracks directly within the browser after download, outputting an MP4 file.
 - **Smart Naming**: Saves as `Video-First10CharsOfTitle.mp4` / `Audio-First10CharsOfTitle.m4a` (automatically cleans emoji and other abnormal characters; uses video title, not page title).
-- **Download Compatibility**: Automatically completes download request Referers, tries backup addresses upon 403 errors; compatible with bilivideo.com / bilivideo.cn / hdslb.com.
+- **Download Compatibility**: Automatically completes download request Referers, tries backup addresses upon 403 errors; compatible with bilivideo.com / bilivideo.cn / hdslb.com. Some previews redirect to the China Mobile CDN (yirujs.com) Bilibili partners with — also supported, and a redirect to any unknown mirror falls back to the next backup address.
 - **Stream Save**: Uses "Stream Save" to write separate tracks directly to disk when encountering persistent 403 errors or other exceptions.
 - **Privacy Secure**: All operations are performed locally; no user personal information is collected.
 - **Cross-Platform**: Supports major desktop browsers (Edge, Chrome) on Windows, macOS, Linux, etc.
@@ -130,6 +130,15 @@ This extension focuses on **parsing Bilibili videos and merging audio/video**. G
 
 ## 📅 Changelog
 
+### v1.2.22 (2026-12-07)
+- **Fixed**: Episodes in the "Previews / Extras / Character PV" sections of an anime could not be downloaded. Those pages are server-rendered and carry no `__INITIAL_STATE__`, so the old code found no bvid/cid and then timed out on a two-request fallback, ending in "video info not found". The bvid/cid are now read straight from the page's SSR payload — one request instead of two.
+- **Fixed**: On a bangumi page, watching one episode and then downloading another saved the wrong episode (opening a preview downloaded the main episode). The code trusted `window.__playinfo__` / `__playinfo_state__`, which the player overwrites on every switch. Bangumi pages now resolve purely from the episode id in the address bar, never from leftover page state.
+- **Fixed**: Batch download of an anime omitted every section entry (previews, extras, character PVs, side stories). Only the main episode list was used — for a title with 323 main episodes and 1,158 section entries, the latter were invisible. Sections are now listed too, with the section name prefixed on each title.
+- **Improved**: In the batch selector, lists longer than 60 items no longer default to "select all" — only main episodes are pre-checked, so a single click cannot queue up a thousand extra clips.
+- **Fixed**: Non-DASH videos (some previews and older uploads, which return a `durls` payload) reported "video info not found". The old code read `durls[0].url` while the real address lives at `durls[0].durl[0].url`; both shapes are now handled.
+- **Fixed**: Some preview streams redirect to the China Mobile CDN Bilibili partners with (`yirujs.com`), and the Referer is dropped across that redirect, producing a 403. The host is now covered by the header rules, and a redirect to any unknown mirror falls back to the next backup address.
+- **Fixed**: Downloading twice on the same page logged `Identifier 'RATING_KEY' has already been declared`. The constant was declared outside the re-injection guard, so the second injection threw. It now lives inside the guard.
+
 ### v1.2.21 (2026-11-26)
 - **New**: A "Also recommended · GanKa Downloader" entry and a collapsible "Support the developer" block (WeChat QR + afdian) at the bottom of both the popup and the in-page panel. All existing sponsor links are unchanged.
 - **New**: After three successful downloads, a one-time prompt in the corner of the page suggests leaving a store review. It appears at most once, can be dismissed, and offers nothing in return (compliant with store policy).
@@ -166,7 +175,7 @@ This extension values your privacy. We do not sell, share, or upload your person
 ### Data Sharing & Third Parties
 
 - The extension does not send your personal data to the developer or third parties.
-- Download requests point only to Bilibili/its CDN domains (e.g., `bilibili.com`, `bilivideo.com`, `hdslb.com`, etc.) to fetch audio/video data.
+- Download requests point only to Bilibili/its CDN domains (e.g., `bilibili.com`, `bilivideo.com`, `hdslb.com`, `yirujs.com`, etc.) to fetch audio/video data.
 
 ### Permissions Explanation (Usage)
 

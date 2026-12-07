@@ -4,8 +4,14 @@
   "short_name": "__MSG_shortName__",
   "description": "__MSG_appDesc__",
   "default_locale": "zh_CN",
-  "version": "1.2.21",
-  "permissions": ["activeTab", "storage", "downloads", "scripting", "declarativeNetRequest"],
+  "version": "1.2.22",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "downloads",
+    "scripting",
+    "declarativeNetRequest"
+  ],
   "host_permissions": [
     "https://*.bilibili.com/*",
     "https://*.bilivideo.com/*",
@@ -22,7 +28,9 @@
         "https://www.bilibili.com/bangumi/play/*",
         "https://www.bilibili.com/cheese/play/*"
       ],
-      "js": ["page_button.js"],
+      "js": [
+        "page_button.js"
+      ],
       "run_at": "document_idle"
     }
   ],
@@ -38,7 +46,11 @@
         "ffmpeg/*",
         "icons/wechat-reward.png"
       ],
-      "matches": ["https://*.bilibili.com/*", "https://*.bilivideo.com/*", "https://*.hdslb.com/*"]
+      "matches": [
+        "https://*.bilibili.com/*",
+        "https://*.bilivideo.com/*",
+        "https://*.hdslb.com/*"
+      ]
     }
   ],
   "declarative_net_request": {
