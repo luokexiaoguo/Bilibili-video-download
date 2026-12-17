@@ -130,6 +130,12 @@ This extension focuses on **parsing Bilibili videos and merging audio/video**. G
 
 ## 📅 Changelog
 
+### v1.2.23 (2026-12-17)
+- **Fixed**: With the extension enabled, every in-page iframe failed to load (poll details, report dialogs, comment image detail, …). A rule injected `Cross-Origin-Embedder-Policy`, turning the video page into a cross-origin-isolated document; the browser then refused to load any iframe that does not declare a cross-origin policy, and the page showed "www.bilibili.com refused to connect". The rule is removed.
+- **Fixed**: Removing that rule made the multi-threaded FFmpeg core unusable (it needs cross-origin isolation). Merging now runs on the bundled single-threaded core, which needs no isolation — same functionality.
+- **Fixed**: The single-threaded core exports a different entry point than the multi-threaded one; the old code failed with `Cannot call unknown function proxy_main`. The entry name is now passed explicitly and merging works again.
+- **Adjusted**: The single-threaded core moved to the `ffmpeg/st/` subdirectory under canonical file names so the loader's file-name-based wasm/worker derivation resolves correctly.
+
 ### v1.2.22 (2026-12-07)
 - **Fixed**: Episodes in the "Previews / Extras / Character PV" sections of an anime could not be downloaded. Those pages are server-rendered and carry no `__INITIAL_STATE__`, so the old code found no bvid/cid and then timed out on a two-request fallback, ending in "video info not found". The bvid/cid are now read straight from the page's SSR payload — one request instead of two.
 - **Fixed**: On a bangumi page, watching one episode and then downloading another saved the wrong episode (opening a preview downloaded the main episode). The code trusted `window.__playinfo__` / `__playinfo_state__`, which the player overwrites on every switch. Bangumi pages now resolve purely from the episode id in the address bar, never from leftover page state.

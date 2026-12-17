@@ -100,7 +100,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         } catch (_) {}
         const ffmpegUrl = chrome.runtime.getURL('ffmpeg/ffmpeg.min.js');
         const coreUrl = chrome.runtime.getURL('ffmpeg/ffmpeg-core.js');
-        const coreStUrl = chrome.runtime.getURL('ffmpeg/ffmpeg-core-st.js');
+        const coreStUrl = chrome.runtime.getURL('ffmpeg/st/ffmpeg-core.js');
 
         // Tear down any previous run first — its guard flag would otherwise
         // make the newly injected script return immediately.
@@ -226,8 +226,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       'ffmpeg/ffmpeg.min.js',
       'ffmpeg/ffmpeg-core.js',
       'ffmpeg/ffmpeg-core.wasm',
-      'ffmpeg/ffmpeg-core-st.js',
-      'ffmpeg/ffmpeg-core-st.wasm'
+      'ffmpeg/st/ffmpeg-core.js',
+      'ffmpeg/st/ffmpeg-core.wasm',
+      'ffmpeg/st/ffmpeg-core.worker.js'
     ];
     log('[ServiceWorker] GET_FFMPEG requested:', files);
 

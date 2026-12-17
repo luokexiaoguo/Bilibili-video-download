@@ -1299,10 +1299,14 @@
         ]);
         if (!files?.length || !extId) throw new Error("No FFmpeg files or extension ID from SW");
 
-        // Determine MT vs ST
+        // Determine MT vs ST.
+        // ST lives in ffmpeg/st/ under canonical file names: ffmpeg.min.js
+        // derives the wasm and worker URLs by replacing the literal
+        // "ffmpeg-core.js" inside the core path, so a "-st" suffix breaks
+        // both substitutions.
         const useMT = !!window.SharedArrayBuffer;
-        const corePath = useMT ? 'ffmpeg/ffmpeg-core.js' : (files.find(f => f.path === 'ffmpeg/ffmpeg-core-st.js') ? 'ffmpeg/ffmpeg-core-st.js' : 'ffmpeg/ffmpeg-core.js');
-        const wasmPath = useMT ? 'ffmpeg/ffmpeg-core.wasm' : (files.find(f => f.path === 'ffmpeg/ffmpeg-core-st.wasm') ? 'ffmpeg/ffmpeg-core-st.wasm' : 'ffmpeg/ffmpeg-core.wasm');
+        const corePath = useMT ? 'ffmpeg/ffmpeg-core.js' : 'ffmpeg/st/ffmpeg-core.js';
+        const wasmPath = useMT ? 'ffmpeg/ffmpeg-core.wasm' : 'ffmpeg/st/ffmpeg-core.wasm';
 
         console.log("[FFmpeg] Using", useMT ? "MT" : "ST", "core:", corePath, "wasm:", wasmPath, "extId:", extId);
 
@@ -1316,8 +1320,18 @@
         // Do NOT pre-load ffmpeg-core.js as a script tag (was causing WASM to load from unpkg default)
         const createFFmpeg = window.FFmpeg.createFFmpeg;
 
-        // Create FFmpeg with corePath/wasmPath pointing to extension URLs
-        const ffmpeg = createFFmpeg({ corePath: coreJsUrl, wasmPath: wasmUrl, log: true });
+        // Create FFmpeg with corePath/wasmPath pointing to extension URLs.
+        // ffmpeg.min.js instantiates the core with cwrap(opts.mainName ||
+        // "proxy_main"). The multi-threaded core exports proxy_main; the
+        // single-threaded core exports _main and has no proxy_main at all —
+        // without mainName, cwrap throws "Cannot call unknown function
+        // proxy_main" and load() never resolves.
+        const ffmpeg = createFFmpeg({
+          corePath: coreJsUrl,
+          wasmPath: wasmUrl,
+          ...(useMT ? {} : { mainName: "main" }),
+          log: true
+        });
         console.log("[FFmpeg] Calling ffmpeg.load()...");
         try {
           await Promise.race([
@@ -2038,12 +2052,15 @@
       ]);
       if (!files?.length || !extId) throw new Error("No FFmpeg files or extension ID from SW");
       const useMT = !!window.SharedArrayBuffer;
-      const corePath = useMT ? 'ffmpeg/ffmpeg-core.js' : (files.find(f => f.path === 'ffmpeg/ffmpeg-core-st.js') ? 'ffmpeg/ffmpeg-core-st.js' : 'ffmpeg/ffmpeg-core.js');
-      const wasmPath = useMT ? 'ffmpeg/ffmpeg-core.wasm' : (files.find(f => f.path === 'ffmpeg/ffmpeg-core-st.wasm') ? 'ffmpeg/ffmpeg-core-st.wasm' : 'ffmpeg/ffmpeg-core.wasm');
+      // See loadFFmpeg: ST cores live in ffmpeg/st/ with canonical names.
+      const corePath = useMT ? 'ffmpeg/ffmpeg-core.js' : 'ffmpeg/st/ffmpeg-core.js';
+      const wasmPath = useMT ? 'ffmpeg/ffmpeg-core.wasm' : 'ffmpeg/st/ffmpeg-core.wasm';
       console.log("[Batch FFmpeg] Using", useMT ? "MT" : "ST", "core");
       const ffmpeg = window.FFmpeg.createFFmpeg({
         corePath: `chrome-extension://${extId}/${corePath}`,
         wasmPath: `chrome-extension://${extId}/${wasmPath}`,
+        // Same reason as in loadFFmpeg: the ST core's entry point is _main.
+        ...(useMT ? {} : { mainName: "main" }),
         log: true
       });
       await Promise.race([ffmpeg.load(), new Promise((_, rej) => setTimeout(() => rej(new Error("ffmpeg.load() timeout")), 30000))]);

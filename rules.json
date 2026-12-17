@@ -80,30 +80,5 @@
         "sub_frame"
       ]
     }
-  },
-  {
-    "id": 1004,
-    "priority": 1,
-    "action": {
-      "type": "modifyHeaders",
-      "responseHeaders": [
-        {
-          "header": "Cross-Origin-Opener-Policy",
-          "operation": "set",
-          "value": "same-origin"
-        },
-        {
-          "header": "Cross-Origin-Embedder-Policy",
-          "operation": "set",
-          "value": "credentialless"
-        }
-      ]
-    },
-    "condition": {
-      "regexFilter": "https:\\/\\/(?:www\\.)?bilibili\\.com\\/(video|bangumi\\/play|cheese\\/play)",
-      "resourceTypes": [
-        "main_frame"
-      ]
-    }
   }
 ]

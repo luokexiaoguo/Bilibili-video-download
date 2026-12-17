@@ -105,7 +105,7 @@ document.getElementById("send").addEventListener("click", async () => {
     // Get FFmpeg URLs
     const ffmpegUrl = chrome.runtime.getURL("ffmpeg/ffmpeg.min.js");
     const coreUrl = chrome.runtime.getURL("ffmpeg/ffmpeg-core.js");
-    const coreStUrl = chrome.runtime.getURL("ffmpeg/ffmpeg-core-st.js");
+    const coreStUrl = chrome.runtime.getURL("ffmpeg/st/ffmpeg-core.js");
 
     console.log('[Popup] Starting injection, preferHDR:', preferHDR);
 
@@ -179,7 +179,7 @@ document.getElementById("batch").addEventListener("click", async () => {
 
     const ffmpegUrl = chrome.runtime.getURL("ffmpeg/ffmpeg.min.js");
     const coreUrl = chrome.runtime.getURL("ffmpeg/ffmpeg-core.js");
-    const coreStUrl = chrome.runtime.getURL("ffmpeg/ffmpeg-core-st.js");
+    const coreStUrl = chrome.runtime.getURL("ffmpeg/st/ffmpeg-core.js");
 
     console.log('[Popup] Starting BATCH injection, preferHDR:', preferHDR);
 
