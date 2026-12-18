@@ -130,6 +130,9 @@ This extension focuses on **parsing Bilibili videos and merging audio/video**. G
 
 ## 📅 Changelog
 
+### v1.2.25 (2026-12-18)
+- **Fixed**: `content_bridge.js` is re-injected on every download, and four of its `window` listeners had no re-injection guard — after N downloads there were N copies of each, so every status update wrote to `chrome.storage.local` N times and every FFmpeg request fired N times. They now sit behind a one-shot guard.
+
 ### v1.2.24 (2026-12-17)
 - **Fixed**: Batch download started failing to merge from the second episode onward, leaving only the split tracks. The single-threaded FFmpeg core exits its runtime after the first `run()` (Emscripten `exit(0)`) and batch download reuses one instance for the whole season, so episode 2 threw `Program terminated with exit(0)`. The core now sets `noExitRuntime`, so one instance can merge repeatedly.
 - **Fixed**: The in-page "download the whole collection" button was always greyed out on anime pages. Those pages are server-rendered and carry no `__INITIAL_STATE__`, so the probe found nothing and reported "not a collection". It now reads the season id from the page's SSR payload and resolves the episode count via the API.

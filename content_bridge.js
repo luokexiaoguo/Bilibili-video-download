@@ -1,3 +1,13 @@
+// The bridge is re-injected on EVERY download (popup.js single/batch and
+// service_worker PAGE_START_DOWNLOAD all executeScript this file). These
+// listeners used to be registered at top level with no guard, so each
+// download added another copy: after N downloads a single BILI_TRIGGER_FFMPEG
+// or BILI_BRIDGE_STATUS_UPDATE fired N handlers (N storage writes, N
+// GET_FFMPEG round trips). Everything is now behind a one-shot guard, which
+// also keeps the file's top-level `const`s from throwing on re-injection.
+if (!window.__BILI_BRIDGE_CORE_BOUND__) {
+  window.__BILI_BRIDGE_CORE_BOUND__ = true;
+
 window.addEventListener("BILI_DOWN_STATUS", (e) => {
   // This listener might be redundant if the event is dispatched in MAIN world but this script is ISOLATED world.
   // Events dispatched on window in MAIN world are NOT visible in ISOLATED world directly on 'window' object usually?
@@ -73,6 +83,8 @@ window.addEventListener("BILI_TRIGGER_FFMPEG", (e) => {
         window.dispatchEvent(new CustomEvent("BILI_FFMPEG_RESPONSE", { detail: { requestId, success: false, error: err.message } }));
     }
 });
+
+} // end __BILI_BRIDGE_CORE_BOUND__ guard
 
 // ============================================================
 // Review invitation state

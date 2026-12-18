@@ -184,6 +184,10 @@ A content script (ISOLATED world, `content_scripts` in the manifest) that puts a
 - **Busy guard**: `window.__BILI_DRIVER_BUSY__` is set by `content_merge.js` while a download runs and cleared in `teardown()` / `done()`. The page button checks it before starting, otherwise a second click would tear down and silently abort the running download.
 - **Language**: `page_button.js` owns its own `STRINGS` table (mirroring the popup's `I18N`) and resolves the language as `chrome.storage.local.bili_lang` → `navigator.language`. It MUST be `chrome.storage`, not `localStorage`: the popup's `localStorage` belongs to the extension page and is invisible to a content script running on bilibili.com, so a user who switched the popup to English would still see Chinese in the player. `popup.js` therefore writes `bili_lang` to `chrome.storage.local` on every toggle, and both sides listen to `chrome.storage.onChanged` so a switch applies live without a reload. Keep the two string tables in sync when adding UI text.
 
+### Bridge re-injection guard (`__BILI_BRIDGE_CORE_BOUND__`)
+
+`content_bridge.js` is injected on **every** download (popup single/batch and service worker `PAGE_START_DOWNLOAD`). Its four core listeners (`BILI_DOWN_STATUS`, `BILI_BRIDGE_STATUS_UPDATE`, `BILI_TRIGGER_DOWNLOAD`, `BILI_TRIGGER_FFMPEG`) plus the `chrome.runtime.onMessage` listener sit behind a one-shot `window.__BILI_BRIDGE_CORE_BOUND__` guard (v1.2.25). They used to be top-level with no guard, so after N downloads each event was handled N times — N storage writes per status update, N `GET_FFMPEG` round trips per merge. The rating listeners have their own separate `__BILI_BRIDGE_RATING_BOUND__` guard below it. Do not register any new bridge listener at top level.
+
 ### Review Invitation (`maybeInviteReview`)
 
 After 3 successful downloads a one-time toast offers a store link. Store policy forbids *incentivized* reviews (paying/bribing for ratings) but permits *inviting* one — so the implementation must stay inside these lines:
@@ -191,7 +195,7 @@ After 3 successful downloads a one-time toast offers a store link. Store policy 
 - Shows **once ever**: the flag is written to `chrome.storage.local` *at prompt time*, not on click, so a tab closed mid-toast can never cause a second appearance.
 - Never mentions "5 stars", never offers anything in return, always dismissible.
 - Counter and flag live in `content_bridge.js` (ISOLATED, has `chrome.storage`); `content_merge.js` runs in MAIN world and talks to it via `BILI_RATING_CHECK` / `BILI_RATING_STATE` / `BILI_RATING_DISMISS` CustomEvents.
-- **The bridge is re-injected on every download** and has no global guard of its own, so the rating listeners sit behind `window.__BILI_BRIDGE_RATING_BOUND__`. Without it each download adds another listener and one download would bump the counter N times — the invitation would fire after 1–2 downloads instead of 3.
+- **The bridge is re-injected on every download**; the core listeners are guarded by `__BILI_BRIDGE_CORE_BOUND__` and the rating listeners by `window.__BILI_BRIDGE_RATING_BOUND__`. Without the guard each download would add another listener and one download would bump the counter N times — the invitation would fire after 1–2 downloads instead of 3.
 - The toast is removed by `teardown()` so it cannot linger after navigating to another video.
 
 ### Website (`site/`)
