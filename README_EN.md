@@ -33,7 +33,10 @@
 ## 🚀 Installation Guide
 
 1.  **Download Code**:
-    Clone this repository or download the ZIP package and unzip it.
+    Clone this repository or download the ZIP package and unzip it. You can also
+    grab the packaged `BiliDown-v<version>.zip` from the
+    **[Releases page](https://github.com/luokexiaoguo/Bilibili-video-download/releases)** —
+    each release lists what changed in that version.
     ```bash
     git clone https://github.com/luokexiaoguo/Bilibili-video-download.git
     ```
@@ -127,52 +130,6 @@ This extension focuses on **parsing Bilibili videos and merging audio/video**. G
 - Maintained by an individual developer
 
 > 📌 Note: this is a friendly recommendation, not a paid placement. Both projects share the same author, but they serve different purposes — pick whichever fits your needs.
-
-## 📅 Changelog
-
-### v1.2.25 (2026-12-18)
-- **Fixed**: `content_bridge.js` is re-injected on every download, and four of its `window` listeners had no re-injection guard — after N downloads there were N copies of each, so every status update wrote to `chrome.storage.local` N times and every FFmpeg request fired N times. They now sit behind a one-shot guard.
-
-### v1.2.24 (2026-12-17)
-- **Fixed**: Batch download started failing to merge from the second episode onward, leaving only the split tracks. The single-threaded FFmpeg core exits its runtime after the first `run()` (Emscripten `exit(0)`) and batch download reuses one instance for the whole season, so episode 2 threw `Program terminated with exit(0)`. The core now sets `noExitRuntime`, so one instance can merge repeatedly.
-- **Fixed**: The in-page "download the whole collection" button was always greyed out on anime pages. Those pages are server-rendered and carry no `__INITIAL_STATE__`, so the probe found nothing and reported "not a collection". It now reads the season id from the page's SSR payload and resolves the episode count via the API.
-- **Fixed**: Downloading from a `/ss` anime page always grabbed episode 1. The SSR payload carries the currently-playing episode, but the code only read `__INITIAL_STATE__` and fell back to the season API's first episode.
-- **Fixed**: After switching episodes in the player, a download could use stale episode data. The SSR branch of `getBvid` now checks the payload's episode id against the one in the address bar.
-- **Fixed**: Batch download for paid courses (cheese) was unavailable and single-episode resolve took the wrong route. Course pages keep their state in `__EduPlayPiniaState__` (not `__INITIAL_STATE__`), and the old endpoints `p/player/playurl` and `p/web/view/view` now return 404. State is read from the Pinia store and the endpoint is now `pugv/player/web/playurl`.
-
-### v1.2.23 (2026-12-17)
-- **Fixed**: With the extension enabled, every in-page iframe failed to load (poll details, report dialogs, comment image detail, …). A rule injected `Cross-Origin-Embedder-Policy`, turning the video page into a cross-origin-isolated document; the browser then refused to load any iframe that does not declare a cross-origin policy, and the page showed "www.bilibili.com refused to connect". The rule is removed.
-- **Fixed**: Removing that rule made the multi-threaded FFmpeg core unusable (it needs cross-origin isolation). Merging now runs on the bundled single-threaded core, which needs no isolation — same functionality.
-- **Fixed**: The single-threaded core exports a different entry point than the multi-threaded one; the old code failed with `Cannot call unknown function proxy_main`. The entry name is now passed explicitly and merging works again.
-- **Adjusted**: The single-threaded core moved to the `ffmpeg/st/` subdirectory under canonical file names so the loader's file-name-based wasm/worker derivation resolves correctly.
-
-### v1.2.22 (2026-12-07)
-- **Fixed**: Episodes in the "Previews / Extras / Character PV" sections of an anime could not be downloaded. Those pages are server-rendered and carry no `__INITIAL_STATE__`, so the old code found no bvid/cid and then timed out on a two-request fallback, ending in "video info not found". The bvid/cid are now read straight from the page's SSR payload — one request instead of two.
-- **Fixed**: On a bangumi page, watching one episode and then downloading another saved the wrong episode (opening a preview downloaded the main episode). The code trusted `window.__playinfo__` / `__playinfo_state__`, which the player overwrites on every switch. Bangumi pages now resolve purely from the episode id in the address bar, never from leftover page state.
-- **Fixed**: Batch download of an anime omitted every section entry (previews, extras, character PVs, side stories). Only the main episode list was used — for a title with 323 main episodes and 1,158 section entries, the latter were invisible. Sections are now listed too, with the section name prefixed on each title.
-- **Improved**: In the batch selector, lists longer than 60 items no longer default to "select all" — only main episodes are pre-checked, so a single click cannot queue up a thousand extra clips.
-- **Fixed**: Non-DASH videos (some previews and older uploads, which return a `durls` payload) reported "video info not found". The old code read `durls[0].url` while the real address lives at `durls[0].durl[0].url`; both shapes are now handled.
-- **Fixed**: Some preview streams redirect to the China Mobile CDN Bilibili partners with (`yirujs.com`), and the Referer is dropped across that redirect, producing a 403. The host is now covered by the header rules, and a redirect to any unknown mirror falls back to the next backup address.
-- **Fixed**: Downloading twice on the same page logged `Identifier 'RATING_KEY' has already been declared`. The constant was declared outside the re-injection guard, so the second injection threw. It now lives inside the guard.
-
-### v1.2.21 (2026-11-26)
-- **New**: A "Also recommended · GanKa Downloader" entry and a collapsible "Support the developer" block (WeChat QR + afdian) at the bottom of both the popup and the in-page panel. All existing sponsor links are unchanged.
-- **New**: After three successful downloads, a one-time prompt in the corner of the page suggests leaving a store review. It appears at most once, can be dismissed, and offers nothing in return (compliant with store policy).
-- **New**: Project website and privacy policy pages (Chinese and English) documenting that all processing is local, that nothing is uploaded, and what each requested permission is used for.
-
-### v1.2.20 (2026-11-20)
-- **Improved**: Store name and short description tuned for discoverability. The English name is now `Bilibili Video Downloader - 4K & Anime` and the Chinese name is `B站离线舱 - B站视频下载器 4K`, so the extension is easier to find when users search for "bilibili downloader" or "B站视频下载器" in the store. The toolbar short name is unchanged.
-- **Adjusted**: The store summary no longer highlights specific content types and focuses on the general video / anime / movie use case.
-
-
-### Earlier versions
-
-Full changelogs for all earlier releases, each with its own downloadable
-package, live on the
-**[Releases page](https://github.com/luokexiaoguo/Bilibili-video-download/releases)**.
-
-Every release ships a ready-to-load `BiliDown-v<version>.zip` and lists exactly
-what changed in that version.
 
 ## 🔒 Privacy Policy
 

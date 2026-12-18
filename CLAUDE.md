@@ -18,7 +18,9 @@ Ad-hoc harnesses get written during debugging (jsdom-based DOM tests for `page_b
 
 ## Release / Versioning
 
-Version lives in `manifest.json` (`version`). Each release bumps it and adds a changelog entry to the top of the "更新日志" sections in **both** `README.md` and `README_EN.md` (keep them in sync). The release zip is built into `dist/` (gitignored) — no script automates this (see Packaging below).
+Version lives in `manifest.json` (`version`). The release zip is built into `dist/` (gitignored) — no script automates this (see Packaging below).
+
+**Changelogs live ONLY in GitHub Releases, never in the README** (user decision, 2026-12-18: a long changelog in the repo homepage makes the project look cheap). Do NOT add a "更新日志 / Changelog" section to `README.md` or `README_EN.md`. Each release writes its own bilingual release notes (Chinese bullets + English bullets) and attaches the zip; the README keeps only the install pointer to the Releases page. A changelog entry added to a README should be removed immediately.
 
 **Release pushes go ONLY to `main` (GitHub + Gitee), never `master`.** Development now also happens directly on `main` — `master` is stale (last touched at v1.2.15) and is kept only as a historical branch. Keep `dist/` containing only the newest version's zip when packaging. When committing a version bump, use message format `v<version>: <summary>` (e.g. `v1.2.16: fix batch download collection title leaking into filenames`).
 
