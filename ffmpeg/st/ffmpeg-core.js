@@ -5,6 +5,11 @@ var createFFmpegCore = (function() {
   return (
 function(createFFmpegCore) {
   createFFmpegCore = createFFmpegCore || {};
+  // v1.2.24: ffmpeg.min.js never passes noExitRuntime, so the Emscripten
+  // runtime tears itself down after the first run() (exit(0) reaches ea()
+  // with noExitRuntime unset). Batch download reuses one instance for the
+  // whole season, so every episode after the first failed to merge.
+  createFFmpegCore.noExitRuntime = true;
 
 
 var e;e||(e=typeof createFFmpegCore !== 'undefined' ? createFFmpegCore : {});var ba,ca;e.ready=new Promise(function(a,b){ba=a;ca=b});e.quit=function(a){if(e.onExit)e.onExit(a);throw new da(a);};e.exit=ea;fa=k=function(){};var ia={},ja;for(ja in e)e.hasOwnProperty(ja)&&(ia[ja]=e[ja]);var ka=[],la="./this.program";function ma(a,b){throw b;}var na=!1,pa=!1,qa=!1,ra=!1;na="object"===typeof window;pa="function"===typeof importScripts;

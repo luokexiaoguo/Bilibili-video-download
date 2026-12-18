@@ -10,7 +10,7 @@ Bilibili Video Downloader (BiliDown) — a Chrome/Edge browser extension (Manife
 
 This is an **unpacked extension** — no build step needed. Load the root directory (containing `manifest.json`) via `chrome://extensions/` → "Load unpacked" with Developer Mode enabled. Reload the extension after changes.
 
-**Critical**: Do NOT create directories starting with `_` in the project root (except `_locales`). Chrome rejects extensions with such directories (`__pycache__` etc). Note: `_metadata/` appears at root after loading — that's Chrome's own generated file, gitignored, leave it alone.
+**Critical**: Do NOT create directories starting with `_` in the project root (except `_locales`). Also avoid leaving scratch folders at the root — pending agent-doc drafts (`draft_*_folder/`) show up as untracked in `git status` and would leak into the release zip if not excluded. Delete them when the doc work is done. Chrome rejects extensions with such directories (`__pycache__` etc). Note: `_metadata/` appears at root after loading — that's Chrome's own generated file, gitignored, leave it alone.
 
 There is no linter, formatter, or test suite configured, and none is tracked in the repo. The only automated check available is `node --check <file>` (syntax validation) — run it on every touched JS file before handing changes to the user; content_merge.js is large enough that a stray brace is easy to introduce.
 
@@ -43,7 +43,7 @@ When updating READMEs (changelog, features, etc.), preserve these sponsor elemen
 
 ### Packaging (manual, no script)
 
-The release zip is built with PowerShell `Compress-Archive` into `dist/BiliDown-v<version>.zip` (~17.4 MB). Exclude these from the zip (they are NOT part of the extension): `_metadata`, `dist`, `.git`, `.claude`, `content_merge.js.bak_v1.2.5`, `childrens_day_poster.py`, `poster_compose.py`, `design-philosophy.md`. Copy the remaining root entries to a temp dir, compress, delete temp. Verify the zip listing afterwards — `.claude/settings.local.json` once leaked into a package. Delete the previous version's zip first (keep only newest).
+The release zip is built with PowerShell `Compress-Archive` into `dist/BiliDown-v<version>.zip` (~17.4 MB). Exclude these from the zip (they are NOT part of the extension): `_metadata`, `dist`, `site`, `.git`, `.claude`, `content_merge.js.bak_v1.2.5`, `childrens_day_poster.py`, `poster_compose.py`, `design-philosophy.md`. Copy the remaining root entries to a temp dir, compress, delete temp. Verify the zip listing afterwards — `.claude/settings.local.json` once leaked into a package. Delete the previous version's zip first (keep only newest).
 
 ## Architecture
 
@@ -91,11 +91,36 @@ FFmpeg files cannot be loaded via data URLs (24MB WASM = 32MB base64, too large)
 4. `ffmpeg.load()` is called with `corePath` and `wasmPath` pointing to extension URLs — ffmpeg.wasm handles fetching core JS + WASM from the extension directly
 5. **Do NOT pre-load ffmpeg-core.js as a script tag** — was causing WASM to load from unpkg.com default path instead of extension URL
 
-`useMT = !!window.SharedArrayBuffer` (content_merge.js) selects the MT core (`ffmpeg-core.js`) when cross-origin isolation is present, else the ST core (`ffmpeg-core-st.js`). The ST build must be a genuine single-threaded build — a byte-identical "fake ST" (same as MT) still imports SharedArrayBuffer and breaks on pages lacking COOP/COEP. Symptom: first download's merge fails; after browser restart, downloads fail entirely. Verify with `grep -c SharedArrayBuffer ffmpeg/ffmpeg-core-st.js` (expect 0).
+`useMT = !!window.SharedArrayBuffer` (content_merge.js) selects the MT core (`ffmpeg/ffmpeg-core.js`) when cross-origin isolation is present, else the ST core (`ffmpeg/st/ffmpeg-core.js`). The ST build must be a genuine single-threaded build — a byte-identical "fake ST" (same as MT) still imports SharedArrayBuffer and breaks on pages lacking COOP/COEP. Verify with `grep -c SharedArrayBuffer ffmpeg/st/ffmpeg-core.js` (expect 0).
 
-### SharedArrayBuffer Requirement
+The ST core lives in `ffmpeg/st/` under **canonical file names** (`ffmpeg-core.js` / `.wasm` / `.worker.js`) for two reasons that both come from `ffmpeg.min.js`:
+- it derives the wasm and worker URLs by string-replacing the literal `"ffmpeg-core.js"` inside the core path, so a `-st` suffix breaks both substitutions;
+- it instantiates the core with `cwrap(opts.mainName || "proxy_main")`. The MT core exports `proxy_main`; the ST core exports `_main`. `content_merge.js` therefore passes `mainName: "main"` on the ST path at both call sites.
 
-FFmpeg.wasm requires SharedArrayBuffer, which needs cross-origin isolation headers. `rules.json` injects `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: credentialless` on bilibili.com video/bangumi/cheese pages via `declarativeNetRequest`.
+### No COEP / SharedArrayBuffer rule
+
+`rules.json` has **no** COOP/COEP rule any more (the old rule 1004 was removed in v1.2.23). Setting `Cross-Origin-Embedder-Policy` on the document makes every cross-origin iframe fail: Bilibili's comment detail, polls, report dialogs and other in-page iframes all showed "www.bilibili.com refused to connect". The ST core runs without cross-origin isolation, so the header is not needed. Pages therefore have `window.SharedArrayBuffer === undefined` and always take the ST path.
+
+**Do not reintroduce a COOP/COEP DNR rule.** It breaks every iframe on the site. The single-threaded path is the only supported one.
+
+### SSR-only pages (bangumi / cheese)
+
+Three Bilibili page types no longer ship `__INITIAL_STATE__` — they are server-rendered or use a different store. Anything that reads `__INITIAL_STATE__` for them silently gets `{}`:
+
+| Page | Where the state actually is |
+|---|---|
+| `/bangumi/play/epNNN` (incl. previews) | `window.__playinfo__` = SSR payload: `result.arc.{bvid,cid}`, `result.play_view_business_info.episode_info.ep_id`, `result.play_view_business_info.season_info.season_id` |
+| `/bangumi/play/ssNNN` | same SSR payload; the *currently playing* episode is in `play_view_business_info.episode_info.ep_id` |
+| `/cheese/play/epNNN` | `window.__EduPlayPiniaState__` — a JSON **string**; `index.epList[]` / `index.currentEp` / `index.viewInfo.title` |
+
+Rules learned here:
+- `getBvid` / `getCurrentVideoCid` / `getCollectionEpisodes` / `getMultiPartInfo` all have a cheese branch that must read the Pinia store (`getCheeseState()`), not `__INITIAL_STATE__`.
+- The `isCheese` flag must survive the `getMultiPartInfo` fast path — `resolveEpisodeDash` routes on it.
+- Cheese playurl endpoint is `pugv/player/web/playurl` (needs `ep_id`). The old `p/player/playurl` returns 404 HTML and `p/web/view/view` also 404s.
+- The SSR payload's episode id must be compared with the URL's id before trusting its `arc` — the player overwrites `__playinfo__` on episode switch.
+- `PAGE_PROBE_COLLECTION` (service worker) must fall back to the SSR season id + a season API call on bangumi pages, and read the Pinia `epList` on cheese pages; otherwise the in-page "whole collection" button is permanently disabled there.
+
+**The ST core is patched to set `noExitRuntime`.** `ffmpeg.min.js` instantiates the core without passing `noExitRuntime`, so Emscripten tears the runtime down after the first `run()` (`exit(0)`). Batch download reuses one instance (`_batchFFmpeg`) for a whole season, so every episode after the first threw `Program terminated with exit(0)` and fell back to split files. The fix lives in `ffmpeg/st/ffmpeg-core.js` at the top of the IIFE: `createFFmpegCore.noExitRuntime = true;`. Do not replace the ST core with a fresh download without re-applying it — verify with `grep -c noExitRuntime ffmpeg/st/ffmpeg-core.js` (expect > 0). Verified 2026-12-17 with the real ffmpeg.min.js: 5 consecutive merges on one instance all produce valid MP4s.
 
 ### Key Data Flow
 
@@ -159,6 +184,20 @@ A content script (ISOLATED world, `content_scripts` in the manifest) that puts a
 - **Busy guard**: `window.__BILI_DRIVER_BUSY__` is set by `content_merge.js` while a download runs and cleared in `teardown()` / `done()`. The page button checks it before starting, otherwise a second click would tear down and silently abort the running download.
 - **Language**: `page_button.js` owns its own `STRINGS` table (mirroring the popup's `I18N`) and resolves the language as `chrome.storage.local.bili_lang` → `navigator.language`. It MUST be `chrome.storage`, not `localStorage`: the popup's `localStorage` belongs to the extension page and is invisible to a content script running on bilibili.com, so a user who switched the popup to English would still see Chinese in the player. `popup.js` therefore writes `bili_lang` to `chrome.storage.local` on every toggle, and both sides listen to `chrome.storage.onChanged` so a switch applies live without a reload. Keep the two string tables in sync when adding UI text.
 
+### Review Invitation (`maybeInviteReview`)
+
+After 3 successful downloads a one-time toast offers a store link. Store policy forbids *incentivized* reviews (paying/bribing for ratings) but permits *inviting* one — so the implementation must stay inside these lines:
+
+- Shows **once ever**: the flag is written to `chrome.storage.local` *at prompt time*, not on click, so a tab closed mid-toast can never cause a second appearance.
+- Never mentions "5 stars", never offers anything in return, always dismissible.
+- Counter and flag live in `content_bridge.js` (ISOLATED, has `chrome.storage`); `content_merge.js` runs in MAIN world and talks to it via `BILI_RATING_CHECK` / `BILI_RATING_STATE` / `BILI_RATING_DISMISS` CustomEvents.
+- **The bridge is re-injected on every download** and has no global guard of its own, so the rating listeners sit behind `window.__BILI_BRIDGE_RATING_BOUND__`. Without it each download adds another listener and one download would bump the counter N times — the invitation would fire after 1–2 downloads instead of 3.
+- The toast is removed by `teardown()` so it cannot linger after navigating to another video.
+
+### Website (`site/`)
+
+`site/index.html` (Chinese) and `site/en.html` (English) are a standalone static landing page + privacy policy, intended for GitHub Pages. They are **not part of the extension package** — do not include `site/` in the release zip. The privacy text must stay accurate: it enumerates the four `chrome.storage.local`-free network domains and explains each permission, so update it if permissions or network calls ever change.
+
 ### Batch Download (合集下载)
 
 A second popup button (`#batch`) sets `window.__BILI_BATCH__ = true` before injecting `content_merge.js`, which branches into `runBatch()` instead of the single-download flow. Batch download grabs all episodes of a collection/multi-part and downloads them serially into one user-chosen directory.
@@ -183,6 +222,15 @@ The extension supports three URL patterns on bilibili.com:
 
 All playurl responses go through `extractDash(pj)`. When it returns null it sets `_lastResolveFailReason` so the generic "未找到视频流信息" can be replaced with a real diagnosis: `risk` (playurl code 412 — B站风控, tell the user to retry in 1-2 min) or `durl:<json>` (non-DASH direct-link video — downloaded as a plain mp4 via `fetchToBlob`, no merge needed). Batch mode does not surface these; it just skips the episode.
 
+**Bilibili 412 has two different layers — know which one you are looking at before blaming the extension:**
+
+| Layer | Symptom | Meaning |
+|---|---|---|
+| **API 412** | A fetch returns status 412 with an HTML body instead of JSON | Per-endpoint rate limit on that IP. The search endpoint (`x/web-interface/search/type`) is the strictest — a couple of back-to-back calls are enough. Recovers in minutes; other endpoints on the same IP keep working. |
+| **Page 412** | The browser shows Bilibili's "错误号：412 / 触发哔哩哔哩安全风控策略" full page | The whole document request was rejected. Happens before any of our code runs, so the extension cannot be the cause. Usually proxy/datacenter IPs or a heavily rate-limited IP. |
+
+When a user reports a 412, first ask: could they load the *page* at all? If the page itself 412s, our scripts never executed — nothing to fix in the repo.
+
 ### Multi-Part Video Fix
 
 When user selects a specific part from the multi-part selector, `resolveBilibili(specificCid, specificEpId)` skips `getCurrentVideoCid()` and `__playinfo__` fallback (which return the initial page load's data), going directly to the API with the correct cid/epId.
@@ -197,7 +245,9 @@ The `isHdr` function checks: `x.id` for codec IDs 125/126/127, `color_space` for
 
 - popup.js: inline `I18N` object with `zh`/`en` keys, toggled by button
 - content_merge.js: inline `T` object (same pattern)
-- `_locales/`: Chrome's `chrome.i18n` messages (manifest.json `__MSG_*__` only)
+- `page_button.js`: inline `STRINGS` object (same pattern), resolved from `chrome.storage.local.bili_lang` → `navigator.language`
+- `_locales/`: only 3 keys each (`appName` / `shortName` / `appDesc`) — these exist **solely** for manifest.json's `__MSG_*__` fields, i.e. the store listing name and description. Everything else is handled by the inline tables above.
+- So there are **three separate language mechanisms** that must be kept consistent when adding UI text: store listing (`_locales`), popup (`I18N`), and content scripts (`T` in content_merge.js, `STRINGS` in page_button.js). The popup's language toggle writes `chrome.storage.local.bili_lang`, which the content scripts read.
 
 ### DNR Rules (`rules.json`)
 
@@ -206,15 +256,23 @@ The `isHdr` function checks: `x.id` for codec IDs 125/126/127, `color_space` for
 | 1001 | Set `Referer` + remove `Origin` | `xmlhttprequest`, `other` | Ensures CDN requests have proper Referer. CRITICAL for downloads. |
 | 1002 | Set `Access-Control-Allow-Origin` + methods | `xmlhttprequest`, `other` | Ensures CDN responses have CORS headers (some CDN nodes return empty/invalid). Uses `https://www.bilibili.com` to match page origin. |
 | 1003 | Remove `Content-Security-Policy` | `main_frame`, `sub_frame` | Enables FFmpeg.wasm without CSP restrictions |
-| 1004 | Set `Cross-Origin-Opener-Policy` + `Cross-Origin-Embedder-Policy` | `main_frame` | Enables `SharedArrayBuffer` for FFmpeg MT mode |
+| ~~1004~~ | ~~COOP/COEP~~ | — | **Removed in v1.2.23** — COEP broke every iframe on the site (comments, polls, report dialogs) |
 
 **Note**: Rules 1001/1002 are restricted to `initiatorDomains: ["www.bilibili.com"]` to prevent interfering with live streaming on `live.bilibili.com`. Dynamic DNR rule (ID 20001, service worker) is deprecated/unused since all downloads now use `fetch()` which respects static rules.
 
+**The CDN host list is load-bearing — a redirect can leave it.** Some content (notably previews / 预告) is served through a chain: `upos-*.bilivideo.com` answers `302` and points at a China Mobile CDN, `zz*.yirujs.com` (DNS → `cdn.chinamobile.com`). The Referer is only attached to hosts matched by 1001; after a redirect to an unlisted host the request carries no Referer and the CDN answers `403`. Verified 2026-12-06 against `ep756948`: with Referer → `302` → `206`, without → `403`.
+
+Two things must stay in sync:
+- `rules.json` 1001/1002 `regexFilter` must list every host content can be fetched from (`bilivideo.com`, `bilivideo.cn`, `hdslb.com`, `yirujs.com`).
+- `CDN_ALLOWED_HOSTS` in `content_merge.js` must list the same set. `redirectedSomewhereUnknown()` compares `res.url` against it: a fetch that lands off-list means the Referer was dropped, so the loop skips to the next mirror instead of downloading a guaranteed 403. Both `fetchBin` and `fetchBinBatch` call it.
+
+Adding a host means updating three places or downloads silently regress: the DNR filter, `CDN_ALLOWED_HOSTS`, and the privacy policy (`site/*.html`, READMEs).
+
 ## Important Files
 
-- `rules.json` — DNR rules: Referer injection, CSP removal, CORS fallback, COOP/COEP for SharedArrayBuffer. 4 active rules.
-- `ffmpeg/` — FFmpeg.wasm core files (MT + ST builds); `useMT` picks between them. If WASM fails with "memory import" errors, re-download matching versions from `@ffmpeg/core@0.11.0`. The ST core must be a real ST build — a fake ST (byte-identical to MT) silently breaks first-merge / post-restart downloads.
-- `content_merge.js` — Largest file (~2200 lines): all download/merge/stream logic, overlay UI (incl. `ask()` in-page confirm — required before any picker), Bilibili API parsing, progress display, single-download flow + batch-download flow. Starts with a `__BILI_DRIVER_ACTIVE__` re-injection guard. Batch branch is gated by `window.__BILI_BATCH__`.
+- `rules.json` — DNR rules: Referer injection, CSP removal, CORS fallback. 3 active rules (COOP/COEP is gone).
+- `ffmpeg/` — FFmpeg.wasm core files (MT at top level, ST in `ffmpeg/st/`); `useMT` picks between them. If WASM fails with "memory import" errors, re-download matching versions from `@ffmpeg/core@0.11.0`. The ST core must be a real ST build — a fake ST (byte-identical to MT) silently breaks first-merge / post-restart downloads. The ST path passes `mainName: "main"` to `createFFmpeg()`; without it load() throws "Cannot call unknown function proxy_main".
+- `content_merge.js` — Largest file (~2340 lines): all download/merge/stream logic, overlay UI (incl. `ask()` in-page confirm — required before any picker), Bilibili API parsing, progress display, single-download flow + batch-download flow. Starts with a `__BILI_DRIVER_ACTIVE__` re-injection guard. Batch branch is gated by `window.__BILI_BATCH__`.
 - `page_button.js` — ISOLATED-world content script (declared in `content_scripts`) that mounts the "下载 / Download" button in the player control bar and owns its panel UI. Renders only; every action goes through `service_worker.js`. See its own section above.
 - `content_bridge.js` — ISOLATED↔MAIN world bridge for Chrome API access (FFmpeg file requests only)
 - `service_worker.js` — Background service worker. Owns injection orchestration: `PAGE_START_DOWNLOAD` runs the same tear-down → bridge → globals → ffmpeg.min.js → content_merge.js sequence the popup uses, and `PAGE_IS_BUSY` / `PAGE_PROBE_COLLECTION` read MAIN-world state on behalf of the ISOLATED page button. Also serves FFmpeg file HEAD-verification + extension ID to the bridge, plus `GET_STORAGE` / `SET_STORAGE` / `DOWNLOAD` / `FETCH_STREAMS`. The dynamic DNR rule (ID 20001) is not used in the current version.
@@ -224,4 +282,15 @@ The `isHdr` function checks: `x.id` for codec IDs 125/126/127, `color_space` for
 
 ## Store Distribution
 
-The extension is published on both Edge Add-ons (as "Bilibili Offline Pod - Anime & Movie Downloader", ~11k users) and Chrome Web Store (as "B站离线舱-番剧电影下载器", ~1k users). Both stores get the same `dist/` zip. Store updates are submitted manually by the user via the partner dashboards. Chrome listing description is Chinese; English copy has been drafted for a future localized listing but not yet submitted. Edge review is slow (weeks); Chrome is faster.
+The extension is published on both stores, and **both have complete Chinese + English listings** (verified 2026-11-15 against the live pages — do not repeat the old "English copy not yet submitted" claim, it was wrong):
+
+| Store | Default name | Users | Note |
+|---|---|---|---|
+| Edge Add-ons | "Bilibili Offline Pod - Anime & Movie Downloader" | ~11k | Windows ships Edge, store reachable from mainland China |
+| Chrome Web Store | "B站离线舱-番剧电影下载器" (`hl=zh`), "Bilibili Offline Pod" (`hl=en`) | ~2k, 4.5★ | Store is **not reachable from mainland China** without a proxy |
+
+Both get the same `dist/` zip. Updates are submitted manually by the user via the partner dashboards; Edge review is slow (weeks), Chrome is faster.
+
+**Why Chrome has ~5× fewer users than Edge — do not misdiagnose this.** It is NOT a localization gap (English title and long description are both live). The gap is distribution: Edge is preinstalled on Windows and its store opens directly, while the Chrome Web Store requires a proxy from mainland China, and much of this extension's audience cannot set one up. Growth effort belongs on the Edge listing and Chinese-language communities, not on translating a listing that is already translated.
+
+**Store display name is locale-matched, with a fallback quirk:** Chrome picks the name from `_locales` based on the storefront language. `hl=en` → English; `hl=en-US`, `hl=ja`, `hl=de`, `hl=fr`, `hl=zh-TW` → falls back to the Chinese name (`default_locale: zh_CN`). The extension's in-app UI language is independent (see Internationalization).

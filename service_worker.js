@@ -201,11 +201,54 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             if (eps > 1) return { available: true, count: eps };
           }
           if (vd.series?.list?.length > 1) return { available: true, count: vd.series.list.length };
-          return { available: false, count: 0 };
+          // Cheese course: the episode list lives in the Pinia store
+          // (window.__EduPlayPiniaState__, a JSON string), not in
+          // __INITIAL_STATE__ — same shape the content script reads.
+          try {
+            let raw = window.__EduPlayPiniaState__;
+            if (typeof raw === 'string') raw = JSON.parse(raw);
+            const cz = raw && (raw.index || raw);
+            if (cz && Array.isArray(cz.epList) && cz.epList.length > 1) {
+              return { available: true, count: cz.epList.length };
+            }
+          } catch (_) {}
+          // Bangumi pages are server-rendered and ship no __INITIAL_STATE__,
+          // so everything above misses and the panel would grey out
+          // "download whole collection" on an anime with hundreds of episodes.
+          // The season id is still on the page: in the SSR playinfo payload
+          // (play_view_business_info.season_info) or in the /ssNNNN URL.
+          // Hand it back and let the caller resolve the count via the API.
+          let seasonId = null;
+          try {
+            const pi = window.__playinfo__ || {};
+            const payload = pi.result || (pi.data && pi.data.result) || {};
+            const bi = payload.play_view_business_info || {};
+            seasonId = (bi.season_info && bi.season_info.season_id)
+              || (payload.supplement && payload.supplement.ogv_season_info && payload.supplement.ogv_season_info.season_id)
+              || null;
+          } catch (_) {}
+          if (!seasonId) {
+            const m = location.pathname.match(/\/bangumi\/play\/ss(\d+)/i);
+            if (m) seasonId = Number(m[1]);
+          }
+          return { available: false, count: 0, seasonId: seasonId || null };
         } catch (_) { return { available: false, count: 0 }; }
       },
-    }).then((r) => sendResponse(r?.[0]?.result || { available: false, count: 0 }))
-      .catch(() => sendResponse({ available: false, count: 0 }));
+    }).then(async (r) => {
+      const res = (r && r[0] && r[0].result) || { available: false, count: 0 };
+      if (res.available) { sendResponse(res); return; }
+      if (!res.seasonId) { sendResponse({ available: false, count: 0 }); return; }
+      // Count main episodes + all sections, matching what getCollectionEpisodes
+      // actually returns for a bangumi (sections hold previews / extras / PVs).
+      try {
+        const resp = await fetch(`https://api.bilibili.com/pgc/view/web/season?season_id=${encodeURIComponent(res.seasonId)}`, { credentials: 'include' });
+        const j = await resp.json();
+        const d = (j && j.result) || (j && j.data) || {};
+        let count = (d.episodes || []).length;
+        for (const sec of (d.sections || [])) count += (sec.episodes || []).length;
+        sendResponse({ available: count > 1, count });
+      } catch (_) { sendResponse({ available: false, count: 0 }); }
+    }).catch(() => sendResponse({ available: false, count: 0 }));
     return true;
   }
 

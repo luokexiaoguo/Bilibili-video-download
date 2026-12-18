@@ -130,6 +130,13 @@ This extension focuses on **parsing Bilibili videos and merging audio/video**. G
 
 ## 📅 Changelog
 
+### v1.2.24 (2026-12-17)
+- **Fixed**: Batch download started failing to merge from the second episode onward, leaving only the split tracks. The single-threaded FFmpeg core exits its runtime after the first `run()` (Emscripten `exit(0)`) and batch download reuses one instance for the whole season, so episode 2 threw `Program terminated with exit(0)`. The core now sets `noExitRuntime`, so one instance can merge repeatedly.
+- **Fixed**: The in-page "download the whole collection" button was always greyed out on anime pages. Those pages are server-rendered and carry no `__INITIAL_STATE__`, so the probe found nothing and reported "not a collection". It now reads the season id from the page's SSR payload and resolves the episode count via the API.
+- **Fixed**: Downloading from a `/ss` anime page always grabbed episode 1. The SSR payload carries the currently-playing episode, but the code only read `__INITIAL_STATE__` and fell back to the season API's first episode.
+- **Fixed**: After switching episodes in the player, a download could use stale episode data. The SSR branch of `getBvid` now checks the payload's episode id against the one in the address bar.
+- **Fixed**: Batch download for paid courses (cheese) was unavailable and single-episode resolve took the wrong route. Course pages keep their state in `__EduPlayPiniaState__` (not `__INITIAL_STATE__`), and the old endpoints `p/player/playurl` and `p/web/view/view` now return 404. State is read from the Pinia store and the endpoint is now `pugv/player/web/playurl`.
+
 ### v1.2.23 (2026-12-17)
 - **Fixed**: With the extension enabled, every in-page iframe failed to load (poll details, report dialogs, comment image detail, …). A rule injected `Cross-Origin-Embedder-Policy`, turning the video page into a cross-origin-isolated document; the browser then refused to load any iframe that does not declare a cross-origin policy, and the page showed "www.bilibili.com refused to connect". The rule is removed.
 - **Fixed**: Removing that rule made the multi-threaded FFmpeg core unusable (it needs cross-origin isolation). Merging now runs on the bundled single-threaded core, which needs no isolation — same functionality.

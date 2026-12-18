@@ -406,6 +406,21 @@
     // ============================================================
     // 3. Multi-Part Selector
     // ============================================================
+    // Cheese (paid course) pages are rendered from a Pinia store, not the
+    // classic __INITIAL_STATE__: window.__EduPlayPiniaState__ is a JSON
+    // *string* holding { index: { viewInfo, epList, currentEp, ... } }.
+    // Everything that read __INITIAL_STATE__ for cheese got empty values,
+    // so batch download on a course always claimed "not a collection" and
+    // single-episode resolve fell back to a dead API (p/web/view/view 404).
+    const getCheeseState = () => {
+      try {
+        let raw = window.__EduPlayPiniaState__;
+        if (!raw) return null;
+        if (typeof raw === 'string') raw = JSON.parse(raw);
+        return (raw && raw.index) || raw || null;
+      } catch (_) { return null; }
+    };
+
     const getMultiPartInfo = () => {
       try {
         const st = window.__INITIAL_STATE__ || {};
@@ -417,6 +432,14 @@
         }
         if (!pages.length && st.mediaInfo?.episodes?.length) {
           pages = st.mediaInfo.episodes.map((ep) => ({ part: ep.title || ep.long_title || '', cid: ep.cid, epId: ep.id }));
+        }
+        // Cheese course: the episode list lives in the Pinia store instead.
+        // Keep isCheese so resolveEpisodeDash routes to the pugv endpoint.
+        if (!pages.length) {
+          const cz = getCheeseState();
+          if (cz?.epList?.length) {
+            pages = cz.epList.map((ep) => ({ part: ep.title || ep.long_title || '', cid: ep.cid, epId: ep.id, isCheese: true }));
+          }
         }
         // UGC合集（用户创建的合集）：每集是独立 BV，必须保留 ep.bvid，
         // 否则批量下载会退回用页面入口 BV 请求 playurl → bvid/cid 不匹配 → 412。
@@ -568,10 +591,21 @@
             || st.mediaInfo?.title
             || null;
         } catch (_) {}
+        if (!_batchCollectionTitle) {
+          // Cheese: the course title only exists in the Pinia store.
+          try {
+            const cz = getCheeseState();
+            _batchCollectionTitle = (cz && cz.viewInfo && cz.viewInfo.title) || null;
+          } catch (_) {}
+        }
         // bvid:UGC合集/系列每集是独立 BV(getMultiPartInfo 已带上);
         // 普通多P/番剧没有 per-page bvid,交给 resolveEpisodeDash 用页面 BV。
+        // Carry the isCheese flag through: without it the cheese route in
+        // resolveEpisodeDash never fires and the request goes to x/player.
         return mpi.pages.map((p, i) => ({
-          cid: String(p.cid || ''), bvid: p.bvid || undefined, epId: p.epId, title: p.part || p.title || `P${i+1}`
+          cid: String(p.cid || ''), bvid: p.bvid || undefined, epId: p.epId,
+          title: p.part || p.title || `P${i+1}`,
+          ...(p.isCheese ? { isCheese: true } : {}),
         }));
       }
       // UGC 合集/series:页面 __INITIAL_STATE__ 可能没展开完整列表,
@@ -653,11 +687,23 @@
           if (eps.length > 1) return eps;
         }
       } catch (_) {}
-      // cheese 课程
+      // cheese 课程：状态在 __EduPlayPiniaState__ 里（见 getCheeseState）
       try {
         const cheese = location.pathname.match(/\/cheese\/play\/ep(\d+)/i);
         if (cheese) {
-          // cheese 没有简单的"列全部 ep"接口,从 __INITIAL_STATE__ 取
+          const cz = getCheeseState();
+          if (cz) {
+            _batchCollectionTitle = (cz.viewInfo && cz.viewInfo.title)
+              || (cz.currentEp && cz.currentEp.title) || null;
+            // epList is flat; sections carry the same episodes grouped by range.
+            const list = (cz.epList && cz.epList.length) ? cz.epList : [];
+            const eps = list.map(ep => ({
+              cid: String(ep.cid || ''), bvid: ep.bvid, epId: ep.id,
+              title: ep.title || ep.long_title || '', isCheese: true,
+            }));
+            if (eps.length > 1) return eps;
+          }
+          // Fall back to the old location in case a future page restores it.
           const st = window.__INITIAL_STATE__ || {};
           _batchCollectionTitle = st.videoData?.title || st.epInfo?.title || null;
           const eps = (st.epList || []).map(ep => ({ cid: String(ep.cid||''), bvid: ep.bvid, epId: ep.id, title: ep.title || ep.long_title || '', isCheese: true }));
@@ -707,18 +753,19 @@
         } catch (_) {}
       }
 
-      // cheese 课程
-      if (ep.isCheese && cid) {
-        const cbvid = bvid || (location.pathname.match(/\/video\/(BV[\w]+)/i) || [])[1];
-        if (cbvid) {
-          try {
-            const u = `https://api.bilibili.com/p/player/playurl?cid=${cid}&bvid=${cbvid}&qn=120&fnval=4048&fourk=1`;
-            const pr = await fetchWithTimeout(u, { credentials: "include" });
-            const pj = await pr.json();
-            const d = extractDash(pj);
-            if (d) return d;
-          } catch (_) {}
-        }
+      // cheese 课程 —— 端点已变更：p/player/playurl 现返回 404 的 HTML，
+      // 现行接口是 pugv/player/web/playurl，且必须带 ep_id（只给 cid 会
+      // -400 参数错误）。
+      if (ep.isCheese && (epId || cid)) {
+        try {
+          const u = `https://api.bilibili.com/pugv/player/web/playurl?qn=120&fnval=4048&fourk=1`
+            + (epId ? `&ep_id=${epId}` : '')
+            + (cid ? `&cid=${cid}` : '');
+          const pr = await fetchWithTimeout(u, { credentials: "include" });
+          const pj = await pr.json();
+          const d = extractDash(pj);
+          if (d) return d;
+        } catch (_) {}
       }
 
       // 普通视频 / UGC 合集:用该集自己的 bvid(如果有),否则用页面 bvid
@@ -785,7 +832,14 @@
         if (st.cid) return { cid: String(st.cid), source: 'initial_state' };
         if (st.videoData?.cid) return { cid: String(st.videoData.cid), source: 'initial_state.videoData' };
       } catch (_) {}
-      
+
+      // 方法6: cheese 课程页面 —— 状态在 __EduPlayPiniaState__（见 getCheeseState）
+      try {
+        const cz = getCheeseState();
+        const ce = cz && cz.currentEp;
+        if (ce && ce.cid) return { cid: String(ce.cid), source: 'edu_pinia' };
+      } catch (_) {}
+
       return null;
     };
 
@@ -810,12 +864,21 @@
         // that first so we skip a whole extra season round-trip. Without this
         // the resolve chain needs two serial network calls and regularly
         // blows the 10s outer timeout on exactly this page type.
+        // Guard: the player can overwrite __playinfo__ when it switches
+        // episodes, so only trust this arc when the payload's own ep id
+        // matches the URL (else fall through to the season API).
         try {
           const pi = window.__playinfo__ || window.playinfo;
-          const arc = pi && (pi.arc
-            || (pi.result && pi.result.arc)          // window.__playinfo__ = playurlSSRData.data
-            || (pi.data && pi.data.result && pi.data.result.arc));
-          if (arc && arc.bvid && arc.cid) {
+          const payload = pi && (pi.result || (pi.data && pi.data.result) || pi);
+          const arc = payload && (payload.arc
+            || (payload.result && payload.result.arc));
+          const ssrEp = payload && (() => {
+            const bi = payload.play_view_business_info || {};
+            return (bi.episode_info && bi.episode_info.ep_id)
+              || (payload.supplement && payload.supplement.ogv_episode_info && payload.supplement.ogv_episode_info.episode_id)
+              || null;
+          })();
+          if (arc && arc.bvid && arc.cid && (!ssrEp || String(ssrEp) === String(eid))) {
             console.log('[BiliDown] bvid/cid from SSR playinfo:', arc.bvid, arc.cid);
             return { bvid: arc.bvid, cid: String(arc.cid), epId: eid };
           }
@@ -838,25 +901,49 @@
         } catch (_) {}
       }
 
-      // 付费课程/cheese
+      // 付费课程/cheese —— 页面状态在 __EduPlayPiniaState__（Pinia），
+      // 不是 __INITIAL_STATE__；且该状态里没有 bvid，只有 aid + cid + id。
       const cheese = location.pathname.match(/\/cheese\/play\/ep(\d+)/i);
       if (cheese) {
         const eid = cheese[1];
         try {
+          const cz = getCheeseState();
+          if (cz) {
+            const ce = cz.currentEp && String(cz.currentEp.id) === String(eid)
+              ? cz.currentEp
+              : (cz.epList || []).find(e => String(e.id) === String(eid)) || cz.currentEp;
+            if (ce && ce.cid) {
+              return { bvid: undefined, aid: ce.aid, cid: String(ce.cid), epId: eid, isCheese: true };
+            }
+          }
+        } catch (_) {}
+        try {
           const st = window.__INITIAL_STATE__ || {};
           if (st.epInfo?.bvid) return { bvid: st.epInfo.bvid, cid: st.epInfo.cid, epId: eid, isCheese: true };
           if (st.videoData?.bvid) return { bvid: st.videoData.bvid, cid: st.videoData.cid, epId: eid, isCheese: true };
-        } catch (_) {}
-        try {
-          const r = await fetchWithTimeout(`https://api.bilibili.com/p/web/view/view?ep_id=${eid}`, { credentials: "include" });
-          const j = await r.json();
-          if (j?.data?.bvid) return { bvid: j.data.bvid, cid: j.data.cid, epId: eid, isCheese: true };
         } catch (_) {}
       }
 
       const ss = location.pathname.match(/\/bangumi\/play\/ss(\d+)/i);
       if (ss) {
         const sid = ss[1];
+        // /ss pages are server-rendered too: the episode actually playing is
+        // in the SSR playinfo payload, not in __INITIAL_STATE__ (absent).
+        // Without this the fallback below returns episodes[0] — the FIRST
+        // episode — no matter which episode the season page is playing.
+        try {
+          const pi = window.__playinfo__ || window.playinfo;
+          const payload = pi && (pi.result || (pi.data && pi.data.result) || pi);
+          const arc = payload && (payload.arc || (payload.result && payload.result.arc));
+          const bi = (payload && payload.play_view_business_info) || {};
+          const curEp = (bi.episode_info && bi.episode_info.ep_id)
+            || (payload && payload.supplement && payload.supplement.ogv_episode_info && payload.supplement.ogv_episode_info.episode_id)
+            || null;
+          if (arc && arc.bvid && arc.cid) {
+            console.log('[BiliDown] /ss SSR arc:', arc.bvid, arc.cid, 'ep:', curEp);
+            return { bvid: arc.bvid, cid: String(arc.cid), epId: curEp || undefined };
+          }
+        } catch (_) {}
         try {
           if (window.__INITIAL_STATE__) {
             const s = window.__INITIAL_STATE__;
@@ -1001,10 +1088,12 @@
         if (epId) u += `&ep_id=${epId}`; else u += `&cid=${cid}&bvid=${bvid}`;
         try { const pr = await fetchWithTimeout(u, { credentials: "include" }); const pj = await pr.json(); dash = extractDash(pj); } catch (_) {}
       }
-      // cheese 课程专用 API
-      if (!dash && info?.isCheese && bvid && cid) {
+      // cheese 课程专用 API（pugv，需 ep_id；旧的 p/player/playurl 已 404）
+      if (!dash && info?.isCheese && (epId || cid)) {
         try {
-          const u = `https://api.bilibili.com/p/player/playurl?cid=${cid}&bvid=${bvid}&qn=120&fnval=4048&fourk=1`;
+          const u = `https://api.bilibili.com/pugv/player/web/playurl?qn=120&fnval=4048&fourk=1`
+            + (epId ? `&ep_id=${epId}` : '')
+            + (cid ? `&cid=${cid}` : '');
           const pr = await fetchWithTimeout(u, { credentials: "include" });
           const pj = await pr.json();
           dash = extractDash(pj);
